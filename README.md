@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Two astronauts auditing floating data records above a planet" width="100%">
+  <img src="assets/hero.jpg" alt="Two astronauts in VAST Data audit team suits reviewing a system audit overview on a holographic display, in a station module lined with storage racks" width="100%">
 </p>
 
 <h1 align="center">audit-example</h1>
@@ -126,4 +126,7 @@ against a VAST 5.4.6 cluster with `vastdb` 2.3.0.
 
 ## License
 
-[MIT](LICENSE)
+The code is [MIT](LICENSE) licensed.
+
+The artwork in [assets/](assets/) is AI-generated and is not covered by that
+grant. VAST Data names and logos belong to VAST Data.
