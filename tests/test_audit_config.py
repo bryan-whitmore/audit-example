@@ -13,13 +13,7 @@ CREDENTIALS = {
 
 @pytest.fixture(autouse=True)
 def clear_env(monkeypatch):
-    for name in (
-        *CREDENTIALS,
-        "VASTDB_BUCKET",
-        "VASTDB_SCHEMA",
-        "VASTDB_TABLE",
-        "VASTDB_DATA_ENDPOINTS",
-    ):
+    for name in (*CREDENTIALS, "VASTDB_DATA_ENDPOINTS"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -56,23 +50,18 @@ def test_missing_credentials_exit_with_the_variable_names(monkeypatch):
     assert "VASTDB_ENDPOINT" not in message
 
 
-def test_table_location_defaults_to_the_cluster_audit_log(monkeypatch):
+def test_data_endpoints_default_to_empty(monkeypatch):
     set_credentials(monkeypatch)
     config = load_config(env_file="/nonexistent")
-    assert config.bucket == "vast-audit-log-bucket"
-    assert config.schema == "vast_audit_log_schema"
-    assert config.table == "vast_audit_log_table"
     assert config.data_endpoints == ()
+    assert config.endpoint == CREDENTIALS["VASTDB_ENDPOINT"]
 
 
-def test_environment_overrides_the_table_location(monkeypatch):
+def test_data_endpoints_load_from_the_environment(monkeypatch):
     set_credentials(monkeypatch)
-    monkeypatch.setenv("VASTDB_BUCKET", "tenant-audit")
-    monkeypatch.setenv("VASTDB_TABLE", "events")
+    monkeypatch.setenv("VASTDB_DATA_ENDPOINTS", "http://host-1:80,http://host-2:80")
     config = load_config(env_file="/nonexistent")
-    assert config.bucket == "tenant-audit"
-    assert config.table == "events"
-    assert config.schema == "vast_audit_log_schema"
+    assert config.data_endpoints == ("http://host-1:80", "http://host-2:80")
 
 
 def test_describe_withholds_the_secret(monkeypatch):
@@ -81,3 +70,25 @@ def test_describe_withholds_the_secret(monkeypatch):
     assert CREDENTIALS["VASTDB_SECRET_ACCESS_KEY"] not in rendered
     assert "EXAM" in rendered
     assert "EXAMPLEKEYID" not in rendered
+
+
+def test_describe_names_the_endpoint_being_targeted(monkeypatch):
+    set_credentials(monkeypatch)
+    rendered = describe(load_config(env_file="/nonexistent"))
+    assert CREDENTIALS["VASTDB_ENDPOINT"] in rendered
+
+
+def test_only_the_sorted_columns_warning_is_suppressed():
+    import logging
+
+    from audit_config import _drop_sorted_columns_warning
+
+    def record(message):
+        return logging.LogRecord(
+            "vastdb.errors", logging.WARNING, __file__, 1, "RPC failed: %s", (message,), None
+        )
+
+    expected = "{'message': \"Can't list sorted columns for Catalog or Audit log bucket\"}"
+    assert _drop_sorted_columns_warning(record(expected)) is False
+    assert _drop_sorted_columns_warning(record("{'code': 'InvalidAccessKeyId'}")) is True
+    assert _drop_sorted_columns_warning(record("{'code': 'Forbidden'}")) is True

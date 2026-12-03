@@ -1,38 +1,54 @@
 #!/usr/bin/env python3
 """Environment-driven configuration for the VAST audit log examples."""
 
+import logging
 import os
 import warnings
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-# The ADBC layer warns on every connect; the tabular RPC path does not use it.
+# The ADBC layer warns on every connect; these examples use the tabular RPC path.
 warnings.filterwarnings("ignore", message="Cannot disable autocommit")
+
+# A predicated select on the audit log asks the cluster for its sorted columns.
+# The cluster refuses that request for the audit log bucket and the SDK logs the
+# refusal, but the query still runs. Drop this one message and nothing else, so
+# a genuine RPC failure still reaches the log.
+SORTED_COLUMNS_NOISE = "Can't list sorted columns"
+
+
+def _drop_sorted_columns_warning(record: logging.LogRecord) -> bool:
+    """Return False for the expected sorted-columns refusal.
+
+    Args:
+        record: A log record from `vastdb.errors`.
+
+    Returns:
+        False to suppress the record, True to let it through.
+    """
+    return SORTED_COLUMNS_NOISE not in record.getMessage()
+
+
+logging.getLogger("vastdb.errors").addFilter(_drop_sorted_columns_warning)
 
 REQUIRED = ("VASTDB_ENDPOINT", "VASTDB_ACCESS_KEY_ID", "VASTDB_SECRET_ACCESS_KEY")
 
 
 @dataclass(frozen=True)
 class AuditConfig:
-    """Connection and location settings for the audit log table.
+    """Connection settings for reading the audit log.
 
     Attributes:
-        endpoint: VMS-reachable VAST Database endpoint.
+        endpoint: VAST Database endpoint used for the transaction.
         access_key: S3 access key ID.
         secret_key: S3 secret access key.
-        bucket: Bucket holding the audit log database.
-        schema: Schema name within the bucket.
-        table: Audit log table name.
         data_endpoints: CNode VIPs that carry query data traffic.
     """
 
     endpoint: str
     access_key: str
     secret_key: str
-    bucket: str
-    schema: str
-    table: str
     data_endpoints: tuple[str, ...]
 
 
@@ -75,9 +91,6 @@ def load_config(env_file: str = ".env") -> AuditConfig:
         endpoint=os.environ["VASTDB_ENDPOINT"],
         access_key=os.environ["VASTDB_ACCESS_KEY_ID"],
         secret_key=os.environ["VASTDB_SECRET_ACCESS_KEY"],
-        bucket=os.environ.get("VASTDB_BUCKET", "vast-audit-log-bucket"),
-        schema=os.environ.get("VASTDB_SCHEMA", "vast_audit_log_schema"),
-        table=os.environ.get("VASTDB_TABLE", "vast_audit_log_table"),
         data_endpoints=parse_data_endpoints(os.environ.get("VASTDB_DATA_ENDPOINTS")),
     )
 
@@ -89,6 +102,5 @@ def describe(config: AuditConfig) -> str:
         f"endpoint:       {config.endpoint}\n"
         f"access key:     {config.access_key[:4]}...\n"
         f"secret key:     (set)\n"
-        f"table:          {config.bucket}/{config.schema}/{config.table}\n"
         f"data endpoints: {endpoints}"
     )

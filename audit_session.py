@@ -1,15 +1,36 @@
 #!/usr/bin/env python3
-"""Shared session and table-metadata setup for the audit log examples."""
+"""Shared session and table setup for the audit log examples."""
 
 import vastdb
 from vastdb.config import QueryConfig
-from vastdb.table import TableRef
-from vastdb.table_metadata import TableMetadata
+from vastdb.table import Table
+from vastdb.transaction import Transaction
 
 from audit_config import AuditConfig
 
-# Columns both examples read. `name` is a struct; DuckDB reaches it as name.name.
+# Columns both examples read. `name` is a struct; reach the object name at name.name.
 AUDIT_COLUMNS = ["s3_bucket_name", "name", "rpc_type"]
+
+MISSING_AUDIT_LOG = (
+    "The audit log table is not present on this cluster. Enable audit logging, "
+    "then add this identity to the audit-log reader list on the cluster."
+)
+
+
+def connect(config: AuditConfig):
+    """Open a VAST Database session.
+
+    Args:
+        config: Loaded audit configuration.
+
+    Returns:
+        A connected vastdb session.
+    """
+    return vastdb.connect(
+        endpoint=config.endpoint,
+        access=config.access_key,
+        secret=config.secret_key,
+    )
 
 
 def build_query_config(config: AuditConfig) -> QueryConfig:
@@ -27,26 +48,23 @@ def build_query_config(config: AuditConfig) -> QueryConfig:
     return cfg
 
 
-def open_audit_table(config: AuditConfig):
-    """Connect to the cluster and load the audit table's schema and stats.
+def audit_table(tx: Transaction) -> Table:
+    """Return the audit log table for an open transaction.
 
-    The metadata loads once in its own transaction, then serves every later
-    transaction without a second round trip.
+    The bucket, schema and table names are fixed by the SDK, so there is
+    nothing to configure. `tx.bucket()` cannot reach this table: a HEAD against
+    the audit log bucket returns 404 and the SDK raises MissingBucket.
 
     Args:
-        config: Loaded audit configuration.
+        tx: An open transaction.
 
     Returns:
-        A (session, table_metadata) pair.
+        The audit log table.
+
+    Raises:
+        SystemExit: The cluster exposes no audit log table to this identity.
     """
-    session = vastdb.connect(
-        endpoint=config.endpoint,
-        access=config.access_key,
-        secret=config.secret_key,
-    )
-
-    table_md = TableMetadata(TableRef(config.bucket, config.schema, config.table))
-    with session.transaction() as tx:
-        table_md.load(tx)
-
-    return session, table_md
+    table = tx.audit_log(fail_if_missing=False)
+    if table is None:
+        raise SystemExit(MISSING_AUDIT_LOG)
+    return table
